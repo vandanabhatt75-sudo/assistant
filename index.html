@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Universal Voice Assistant</title>
+
+<style>
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: black;
+  overflow: hidden;
+  font-family: system-ui, sans-serif;
+}
+
+#container {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 120px;
+}
+
+/* EYES */
+.eye {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #00ffff, #002222);
+  opacity: 0.9;
+}
+
+/* STATES */
+.idle .eye { animation: idle 4s infinite; }
+.listening .eye { animation: listening 1s infinite; }
+.thinking .eye { animation: thinking 1.5s infinite; }
+.speaking .eye { animation: speaking 0.7s infinite; }
+
+/* ANIMATIONS */
+@keyframes idle {
+  0%,100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+@keyframes listening {
+  0%,100% { box-shadow: 0 0 20px cyan; }
+  50% { box-shadow: 0 0 60px cyan; }
+}
+@keyframes thinking {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes speaking {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.2); }
+}
+
+/* MESSAGE */
+#hint {
+  position: fixed;
+  bottom: 12px;
+  width: 100%;
+  text-align: center;
+  color: #00ffff;
+  font-size: 14px;
+  opacity: 0.6;
+}
+</style>
+</head>
+
+<body class="idle">
+<div id="container">
+  <div class="eye"></div>
+  <div class="eye"></div>
+</div>
+<div id="hint">Click once to start voice assistant</div>
+
+<script>
+/* ================= CONFIG ================= */
+
+// 🔑 PASTE YOUR OPENAI API KEY HERE
+const OPENAI_API_KEY = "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";
+
+/* ========================================== */
+
+const body = document.body;
+const hint = document.getElementById("hint");
+
+/* SPEECH RECOGNITION SUPPORT CHECK */
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
+
+let recognition = null;
+let micAllowed = false;
+
+/* INIT MIC (IF SUPPORTED) */
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = "en-US";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+
+  recognition.onstart = () => setMood("listening");
+
+  recognition.onresult = async (event) => {
+    const userText = event.results[0][0].transcript;
+    recognition.stop();
+    setMood("thinking");
+
+    try {
+      const reply = await askChatGPT(userText);
+      speak(reply);
+    } catch {
+      speak("I couldn't connect right now.");
+    }
+  };
+
+  recognition.onerror = () => restartListening();
+  recognition.onend = () => restartListening();
+} else {
+  hint.textContent = "Voice input not supported in this browser";
+}
+
+/* ONE USER CLICK (REQUIRED BY BROWSERS) */
+document.body.addEventListener("click", () => {
+  if (!micAllowed && recognition) {
+    micAllowed = true;
+    hint.style.display = "none";
+    recognition.start();
+  }
+});
+
+/* AUTO RESTART */
+function restartListening() {
+  if (!micAllowed || speechSynthesis.speaking || !recognition) return;
+  setTimeout(() => {
+    try { recognition.start(); } catch(e) {}
+  }, 400);
+}
+
+/* CHATGPT API */
+async function askChatGPT(text) {
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${OPENAI_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: text }]
+    })
+  });
+
+  const data = await res.json();
+  return data.choices[0].message.content;
+}
+
+/* SPEAK */
+function speak(text) {
+  setMood("speaking");
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.rate = 1;
+  utter.pitch = 1;
+  utter.onend = () => {
+    setMood("idle");
+    restartListening();
+  };
+  speechSynthesis.speak(utter);
+}
+
+/* MOOD */
+function setMood(state) {
+  body.className = state;
+}
+</script>
+</body>
+</html>
